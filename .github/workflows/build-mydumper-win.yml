@@ -84,14 +84,18 @@ jobs:
             -DWITH_SSL=ON \
             -DMYSQL_INCLUDE_DIR=/ucrt64/include \
             -DMYSQL_LIBRARIES=/ucrt64/lib/libmariadbclient.dll.a \
-            -DGLIB2_INCLUDE_DIR="/ucrt64/include/glib-2.0;/ucrt64/lib/glib-2.0/include" \
+            -DPC_GLIB2_INCLUDE_DIRS="/ucrt64/include/glib-2.0;/ucrt64/lib/glib-2.0/include" \
+            -DPC_GTHREAD2_LIBDIR=/ucrt64/lib \
+            -DPC_GIO2_LIBDIR=/ucrt64/lib \
+            -DPC_GOBJECT2_LIBDIR=/ucrt64/lib \
             -DGLIB2_LIBRARIES=/ucrt64/lib/libglib-2.0.dll.a \
             -DGTHREAD2_LIBRARIES=/ucrt64/lib/libgthread-2.0.dll.a \
             -DGIO2_LIBRARIES=/ucrt64/lib/libgio-2.0.dll.a \
             -DGOBJECT2_LIBRARIES=/ucrt64/lib/libgobject-2.0.dll.a \
-            -DMYSQL_CFLAGS="-Wno-error" \
+            -DMYSQL_CFLAGS="-Wno-error -I/ucrt64/include/glib-2.0 -I/ucrt64/lib/glib-2.0/include" \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             ..
+          grep '^C_INCLUDES' CMakeFiles/mydumper.dir/flags.make
           mingw32-make -j4 2>&1 | tee build.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
