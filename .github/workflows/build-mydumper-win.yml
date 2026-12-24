@@ -72,6 +72,13 @@ jobs:
 
           open(p, "w", encoding="utf-8", newline="\n").write(s)
           print("Patched connection.c successfully")
+
+          p2 = "mydumper/src/mydumper/mydumper.c"
+          s2 = open(p2, encoding="utf-8").read().replace("\r\n", "\n")
+          assert "#include <glib-unix.h>" in s2, "glib-unix.h include not found"
+          s2 = s2.replace("#include <glib-unix.h>", "#ifndef _WIN32\n#include <glib-unix.h>\n#endif", 1)
+          open(p2, "w", encoding="utf-8", newline="\n").write(s2)
+          print("Patched mydumper.c successfully")
           '@
 
       - name: Configure and build (CMAKE_POLICY_VERSION_MINIMUM for CMake 4)
@@ -82,10 +89,11 @@ jobs:
           UCRT=$(cygpath -m /ucrt64)
           echo "UCRT=$UCRT"
           ls -l "$UCRT/include/glib-2.0/glib.h" "$UCRT/lib/glib-2.0/include/glibconfig.h"
+          find "$UCRT/include" -name mysql.h -print
           cmake -G "MinGW Makefiles" \
             -DCMAKE_BUILD_TYPE=Release \
             -DWITH_SSL=ON \
-            -DMYSQL_INCLUDE_DIR="$UCRT/include" \
+            -DMYSQL_INCLUDE_DIR="$UCRT/include/mysql" \
             -DMYSQL_LIBRARIES="$UCRT/lib/libmariadbclient.dll.a" \
             -DPC_GLIB2_INCLUDE_DIRS="$UCRT/include/glib-2.0;$UCRT/lib/glib-2.0/include" \
             -DPC_GTHREAD2_LIBDIR="$UCRT/lib" \
@@ -95,7 +103,7 @@ jobs:
             -DGTHREAD2_LIBRARIES="$UCRT/lib/libgthread-2.0.dll.a" \
             -DGIO2_LIBRARIES="$UCRT/lib/libgio-2.0.dll.a" \
             -DGOBJECT2_LIBRARIES="$UCRT/lib/libgobject-2.0.dll.a" \
-            "-DMYSQL_CFLAGS=-Wno-error -I$UCRT/include/glib-2.0 -I$UCRT/lib/glib-2.0/include" \
+            "-DMYSQL_CFLAGS=-Wno-error -I$UCRT/include -I$UCRT/include/mysql -I$UCRT/include/glib-2.0 -I$UCRT/lib/glib-2.0/include" \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             ..
           cat CMakeFiles/mydumper.dir/includes_C.rsp
