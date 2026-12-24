@@ -84,6 +84,11 @@ jobs:
             -DWITH_SSL=ON \
             -DMYSQL_INCLUDE_DIR=/ucrt64/include \
             -DMYSQL_LIBRARIES=/ucrt64/lib/libmariadbclient.dll.a \
+            -DGLIB2_INCLUDE_DIR="/ucrt64/include/glib-2.0;/ucrt64/lib/glib-2.0/include" \
+            -DGLIB2_LIBRARIES=/ucrt64/lib/libglib-2.0.dll.a \
+            -DGTHREAD2_LIBRARIES=/ucrt64/lib/libgthread-2.0.dll.a \
+            -DGIO2_LIBRARIES=/ucrt64/lib/libgio-2.0.dll.a \
+            -DGOBJECT2_LIBRARIES=/ucrt64/lib/libgobject-2.0.dll.a \
             -DMYSQL_CFLAGS="-Wno-error" \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             ..
