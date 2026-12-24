@@ -209,7 +209,7 @@ jobs:
           echo "UCRT=$UCRT"
           ls -l "$UCRT/include/glib-2.0/glib.h" "$UCRT/lib/glib-2.0/include/glibconfig.h"
           find "$UCRT/include" -name mysql.h -print
-          MYSQL_LIB=$(ls "$UCRT/lib"/libmariadb.dll.a "$UCRT/lib"/libmariadbclient.dll.a "$UCRT/lib"/libmysqlclient.dll.a 2>/dev/null | head -n 1)
+          MYSQL_LIB=$(find "$UCRT/lib" -maxdepth 1 \( -iname '*mariadb*.dll.a' -o -iname '*mysqlclient*.dll.a' -o -iname 'libmariadb*.a' \) | head -n 1)
           echo "MYSQL_LIB=$MYSQL_LIB"
           ls "$UCRT/lib" | grep -iE 'mariadb|mysql' || true
           cmake -G "MinGW Makefiles" \
