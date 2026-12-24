@@ -7,6 +7,8 @@ name: Build mydumper-windows (no forced SSL)
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
 
 jobs:
   build:
@@ -82,9 +84,20 @@ jobs:
             -DWITH_SSL=ON \
             -DMYSQL_INCLUDE_DIR=/ucrt64/include \
             -DMYSQL_LIBRARIES=/ucrt64/lib/libmariadbclient.dll.a \
+            -DMYSQL_CFLAGS="-Wno-error" \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             ..
-          mingw32-make -j4
+          mingw32-make -j4 2>&1 | tee build.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            echo "::group::Compiler errors"
+            grep -n -iE "error:|fatal error|undefined reference|No such file|Error [0-9]" build.log | head -n 40 || true
+            echo "::endgroup::"
+            grep -n -iE "error:|fatal error|undefined reference|No such file" build.log | head -n 10 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            exit "$rc"
+          fi
 
       - name: Collect executables and required DLLs
         run: |
