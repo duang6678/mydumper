@@ -79,6 +79,47 @@ jobs:
           s2 = s2.replace("#include <glib-unix.h>", "#ifndef _WIN32\n#include <glib-unix.h>\n#endif", 1)
           open(p2, "w", encoding="utf-8", newline="\n").write(s2)
           print("Patched mydumper.c successfully")
+
+          # Windows portability: SIGCHLD, localtime_r, getpass
+          p3 = "mydumper/src/myloader/myloader.c"
+          s3 = open(p3, encoding="utf-8").read().replace("\r\n", "\n")
+          assert "  signal(SIGCHLD, SIG_IGN);" in s3, "SIGCHLD not found"
+          s3 = s3.replace("  signal(SIGCHLD, SIG_IGN);", "#ifndef _WIN32\n  signal(SIGCHLD, SIG_IGN);\n#endif", 1)
+          open(p3, "w", encoding="utf-8", newline="\n").write(s3)
+
+          p4 = "mydumper/src/logging.c"
+          s4 = open(p4, encoding="utf-8").read().replace("\r\n", "\n")
+          assert "#include <time.h>\n" in s4, "time.h not found"
+          s4 = s4.replace("#include <time.h>\n", "#include <time.h>\n#ifdef _WIN32\n#define localtime_r(t, tm) (localtime_s((tm), (t)) == 0 ? (tm) : NULL)\n#endif\n", 1)
+          open(p4, "w", encoding="utf-8", newline="\n").write(s4)
+
+          p5 = "mydumper/src/connection.c"
+          s5 = open(p5, encoding="utf-8").read().replace("\r\n", "\n")
+          assert '#include "config.h"\n' in s5, "config.h not found"
+          gp = """#include "config.h"
+          #ifdef _WIN32
+          #include <conio.h>
+          static char *win_getpass(const char *prompt) {
+            static char buf[128];
+            int i = 0, c;
+            fputs(prompt, stderr);
+            fflush(stderr);
+            while ((c = _getch()) != '\\r' && c != '\\n' && i < 127) {
+              if (c == 3 || c == 27) { buf[0] = 0; fputc('\\n', stderr); return NULL; }
+              if (c == 8 && i > 0) { i--; fputs("\\b \\b", stderr); continue; }
+              buf[i++] = (char)c;
+              fputc('*', stderr);
+            }
+            buf[i] = 0;
+            fputc('\\n', stderr);
+            return buf;
+          }
+          #define getpass win_getpass
+          #endif
+          """
+          s5 = s5.replace('#include "config.h"\n', gp, 1)
+          open(p5, "w", encoding="utf-8", newline="\n").write(s5)
+          print("Patched Windows portability successfully")
           '@
 
       - name: Configure and build (CMAKE_POLICY_VERSION_MINIMUM for CMake 4)
