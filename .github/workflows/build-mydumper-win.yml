@@ -1,0 +1,107 @@
+# GitHub Actions workflow: build mydumper v0.21.3-2 for Windows x64
+# with MariaDB Connector/C forced-SSL disabled (MDEV-31857 workaround).
+# Put this file at: .github/workflows/build-mydumper-win.yml
+# Then: Actions -> Build mydumper-windows (no forced SSL) -> Run workflow
+
+name: Build mydumper-windows (no forced SSL)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Install MSYS2 UCRT64 toolchain and dependencies
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-make
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-glib2
+            mingw-w64-ucrt-x86_64-pcre2
+            mingw-w64-ucrt-x86_64-zlib
+            mingw-w64-ucrt-x86_64-zstd
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-libmariadbclient
+
+      - name: Clone mydumper v0.21.3-2
+        run: |
+          git clone --depth 1 --branch v0.21.3-2 https://github.com/mydumper/mydumper.git
+
+      - name: Patch connection.c to disable Connector/C forced SSL
+        shell: pwsh
+        run: |
+          python -c @'
+          p = "mydumper/src/connection.c"
+          s = open(p, encoding="utf-8").read().replace("\r\n", "\n")
+
+          anchor1 = "#ifdef WITH_SSL\n#ifdef LIBMARIADB\n"
+          insert1 = """#ifdef WITH_SSL
+          #if defined(LIBMARIADB) || defined(MARIADB_CLIENT_VERSION_STR)
+            /* Connector/C 3.4+ enforces SSL and server cert verification by default
+               (MDEV-31857). Reset both so LAN MySQL 5.7 without SSL is reachable.
+               Use unsigned char (1 byte) instead of my_bool, removed in 3.4. */
+            {
+              unsigned char no_ssl = 0;
+              m_options(conn, MYSQL_OPT_SSL_ENFORCE, TRUE, &no_ssl);
+              m_options(conn, MYSQL_OPT_SSL_VERIFY_SERVER_CERT, TRUE, &no_ssl);
+            }
+          #endif
+          #ifdef LIBMARIADB
+          """
+          assert anchor1 in s, "anchor1 not found"
+          s = s.replace(anchor1, insert1, 1)
+
+          anchor2 = '  if (g_ascii_strncasecmp(ssl_mode, "REQUIRED", 16) == 0) {'
+          insert2 = ('  if (g_ascii_strncasecmp(ssl_mode, "DISABLED", 16) == 0) {\n'
+                     '    /* SSL already disabled by default */\n'
+                     '  } else if (g_ascii_strncasecmp(ssl_mode, "REQUIRED", 16) == 0) {')
+          assert anchor2 in s, "anchor2 not found"
+          s = s.replace(anchor2, insert2, 1)
+
+          open(p, "w", encoding="utf-8", newline="\n").write(s)
+          print("Patched connection.c successfully")
+          '@
+
+      - name: Configure and build (CMAKE_POLICY_VERSION_MINIMUM for CMake 4)
+        run: |
+          cd mydumper
+          mkdir -p build
+          cd build
+          cmake -G "MinGW Makefiles" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DWITH_SSL=ON \
+            -DMYSQL_INCLUDE_DIR=/ucrt64/include \
+            -DMYSQL_LIBRARIES=/ucrt64/lib/libmariadbclient.dll.a \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            ..
+          mingw32-make -j4
+
+      - name: Collect executables and required DLLs
+        run: |
+          mkdir -p out
+          cp mydumper/build/mydumper.exe out/
+          cp mydumper/build/myloader.exe out/
+          for exe in out/*.exe; do
+            ldd "$exe" | grep -i '/ucrt64/bin/' | awk '{print $3}' | while read -r dll; do
+              cp -f "$dll" out/ || true
+            done
+          done
+          ./out/mydumper.exe --version
+          ls -la out
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: mydumper-win64-no-ssl
+          path: out/
+          retention-days: 30
