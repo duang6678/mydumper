@@ -124,7 +124,10 @@ jobs:
               orig = txt
               for hdr in ["<glib-unix.h>", "<sys/wait.h>", "<sys/statvfs.h>"]:
                 line = "#include " + hdr + "\n"
-                txt = txt.replace(line, "#ifndef _WIN32\n" + line + "#endif\n")
+                if hdr == "<glib-unix.h>":
+                  txt = txt.replace(line, "#include <glib.h>\n#ifndef _WIN32\n" + line + "#endif\n")
+                else:
+                  txt = txt.replace(line, "#ifndef _WIN32\n" + line + "#endif\n")
               if txt != orig:
                 open(fp, "w", encoding="utf-8", newline="\n").write(txt)
                 print("Guarded Unix header in", fp)
