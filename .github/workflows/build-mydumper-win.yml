@@ -2,12 +2,9 @@
 # with MariaDB Connector/C forced-SSL disabled (MDEV-31857 workaround).
 # Put this file at: .github/workflows/build-mydumper-win.yml
 # Then: Actions -> Build mydumper-windows (no forced SSL) -> Run workflow
-
 name: Build mydumper-windows (no forced SSL)
-
 on:
   workflow_dispatch:
-
 jobs:
   build:
     runs-on: windows-latest
@@ -15,35 +12,32 @@ jobs:
       run:
         shell: msys2 {0}
     steps:
-      - name: Install MSYS2 MinGW64 toolchain and dependencies
+      - name: Install MSYS2 UCRT64 toolchain and dependencies
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
           install: >-
             git
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-cmake
-            mingw-w64-x86_64-make
-            mingw-w64-x86_64-pkg-conf
-            mingw-w64-x86_64-glib2
-            mingw-w64-x86_64-pcre2
-            mingw-w64-x86_64-zlib
-            mingw-w64-x86_64-zstd
-            mingw-w64-x86_64-openssl
-            mingw-w64-x86_64-libmariadbclient
-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-make
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-glib2
+            mingw-w64-ucrt-x86_64-pcre2
+            mingw-w64-ucrt-x86_64-zlib
+            mingw-w64-ucrt-x86_64-zstd
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-libmariadbclient
       - name: Clone mydumper v0.21.3-2
         run: |
           git clone --depth 1 --branch v0.21.3-2 https://github.com/mydumper/mydumper.git
-
       - name: Patch connection.c to disable Connector/C forced SSL
         shell: pwsh
         run: |
           python -c @'
           p = "mydumper/src/connection.c"
           s = open(p, encoding="utf-8").read().replace("\r\n", "\n")
-
           anchor1 = "#ifdef WITH_SSL\n#ifdef LIBMARIADB\n"
           insert1 = """#ifdef WITH_SSL
           #if defined(LIBMARIADB) || defined(MARIADB_CLIENT_VERSION_STR)
@@ -59,18 +53,15 @@ jobs:
           """
           assert anchor1 in s, "anchor1 not found"
           s = s.replace(anchor1, insert1, 1)
-
           anchor2 = '  if (g_ascii_strncasecmp(ssl_mode, "REQUIRED", 16) == 0) {'
           insert2 = ('  if (g_ascii_strncasecmp(ssl_mode, "DISABLED", 16) == 0) {\n'
                      '    /* SSL already disabled by default */\n'
                      '  } else if (g_ascii_strncasecmp(ssl_mode, "REQUIRED", 16) == 0) {')
           assert anchor2 in s, "anchor2 not found"
           s = s.replace(anchor2, insert2, 1)
-
           open(p, "w", encoding="utf-8", newline="\n").write(s)
           print("Patched connection.c successfully")
           '@
-
       - name: Configure and build
         run: |
           cd mydumper
@@ -78,23 +69,21 @@ jobs:
           cd build
           cmake -G "MinGW Makefiles" \
             -DCMAKE_BUILD_TYPE=Release \
-            -DMYSQL_INCLUDE_DIR=/mingw64/include \
-            -DMYSQL_LIBRARIES=/mingw64/lib/libmariadbclient.dll.a \
+            -DMYSQL_INCLUDE_DIR=/ucrt64/include \
+            -DMYSQL_LIBRARIES=/ucrt64/lib/libmariadbclient.dll.a \
             ..
           mingw32-make -j4
-
       - name: Collect executables and required DLLs
         run: |
           mkdir -p out
           cp mydumper/build/mydumper.exe out/
           cp mydumper/build/myloader.exe out/
           for exe in out/*.exe; do
-            ldd "$exe" | grep -i '/mingw64/bin/' | awk '{print $3}' | while read -r dll; do
+            ldd "$exe" | grep -i '/ucrt64/bin/' | awk '{print $3}' | while read -r dll; do
               cp -f "$dll" out/ || true
             done
           done
           ls -la out
-
       - name: Upload Windows build
         uses: actions/upload-artifact@v4
         with:
