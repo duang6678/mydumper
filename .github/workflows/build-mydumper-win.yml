@@ -114,7 +114,7 @@ jobs:
           open(p5, "w", encoding="utf-8", newline="\n").write(s5)
 
           # Guard Unix-only headers across all sources
-          import os
+          import os, re
           for root, dirs, files in os.walk("mydumper/src"):
             for fn in files:
               if not fn.endswith((".c", ".h")):
@@ -195,7 +195,7 @@ jobs:
               idx = next((i for i, ln in enumerate(lines) if ln.startswith("#include ")), None)
               assert idx is not None, "no include in " + fp2
               lines.insert(idx, inj.rstrip("\n"))
-              t = "\n".join(lines).replace("usleep(", "win_compat_usleep(")
+              t = re.sub(r"(?<![A-Za-z0-9_])usleep\(", "win_compat_usleep(", "\n".join(lines))
               open(fp2, "w", encoding="utf-8", newline="\n").write(t)
           print("Patched Windows portability successfully")
           '@
