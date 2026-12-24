@@ -211,12 +211,15 @@ jobs:
           find "$UCRT/include" -name mysql.h -print
           MYSQL_LIB=$(find "$UCRT/lib" -maxdepth 1 \( -iname '*mariadb*.dll.a' -o -iname '*mysqlclient*.dll.a' -o -iname 'libmariadb*.a' \) | head -n 1)
           echo "MYSQL_LIB=$MYSQL_LIB"
-          ls "$UCRT/lib" | grep -iE 'mariadb|mysql' || true
+          PCRE2_LIB=$(find "$UCRT/lib" -maxdepth 1 -iname 'libpcre2-8.dll.a' | head -n 1)
+          echo "PCRE2_LIB=$PCRE2_LIB"
+          ls "$UCRT/lib" | grep -iE 'mariadb|mysql|pcre2' || true
           cmake -G "MinGW Makefiles" \
             -DCMAKE_BUILD_TYPE=Release \
             -DWITH_SSL=ON \
             -DMYSQL_INCLUDE_DIR="$UCRT/include/mysql" \
             -DMYSQL_LIBRARIES="$MYSQL_LIB" \
+            -DPCRE2_LIBRARY="$PCRE2_LIB" \
             -DPC_GLIB2_INCLUDE_DIRS="$UCRT/include/glib-2.0;$UCRT/lib/glib-2.0/include" \
             -DPC_GTHREAD2_LIBDIR="$UCRT/lib" \
             -DPC_GIO2_LIBDIR="$UCRT/lib" \
@@ -246,7 +249,7 @@ jobs:
           mkdir -p out
           cp mydumper/build/mydumper.exe out/
           for exe in out/*.exe; do
-            ldd "$exe" | grep -i '/ucrt64/bin/' | awk '{print $3}' | while read -r dll; do
+            ldd "$exe" | grep -i 'ucrt64/bin' | awk '{print $3}' | while read -r dll; do
               cp -f "$dll" out/ || true
             done
           done
