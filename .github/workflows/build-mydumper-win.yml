@@ -152,6 +152,49 @@ jobs:
           s8 = s8.replace("#include <sys/statvfs.h>\n#endif\n",
                           "#include <sys/statvfs.h>\n#endif\n#ifdef _WIN32\n#include <stdlib.h>\nstruct statvfs { unsigned long f_frsize; unsigned long f_bfree; };\nstatic int statvfs(const char *path, struct statvfs *buf) { (void)path; (void)buf; return -1; }\n#define sleep(x) _sleep(x)\n#endif\n", 1)
           open(p8, "w", encoding="utf-8", newline="\n").write(s8)
+
+          compat = """#ifndef MYDUMPER_WIN_COMPAT_H
+          #define MYDUMPER_WIN_COMPAT_H
+          #define WIN32_LEAN_AND_MEAN
+          #include <windows.h>
+          #include <process.h>
+          #include <io.h>
+          #include <fcntl.h>
+          #include <stdlib.h>
+          #include <signal.h>
+          #define sleep(x) _sleep(x)
+          #define usleep(x) Sleep((DWORD)(((unsigned long)(x) + 999) / 1000))
+          #define fsync(fd) _commit(fd)
+          #define pipe(fds) _pipe((fds), 65536, _O_BINARY)
+          #define execv(path, argv) _execv((path), (argv))
+          #define fork() ((int)-1)
+          #define vfork() ((int)-1)
+          #define wait(s) ((int)-1)
+          #define waitpid(pid, status, options) ((int)-1)
+          #define WNOHANG 1
+          #define setsid() ((int)-1)
+          #define symlink(a, b) ((int)-1)
+          #ifndef g_unix_signal_add
+          static void win_compat_sig_handler(int sig) { (void)sig; }
+          #define g_unix_signal_add(sig, handler, data) (signal((sig), win_compat_sig_handler), 0)
+          #endif
+          #endif
+          """
+          open("mydumper/src/win_compat.h", "w", encoding="utf-8", newline="\n").write(compat)
+          for root2, dirs2, files2 in os.walk("mydumper/src"):
+            for fn2 in files2:
+              if not fn2.endswith(".c"):
+                continue
+              fp2 = os.path.join(root2, fn2)
+              t = open(fp2, encoding="utf-8", errors="replace").read().replace("\r\n", "\n")
+              if "win_compat.h" in t:
+                continue
+              rel = "../win_compat.h" if os.path.basename(root2) != "src" else "win_compat.h"
+              inj = '#ifdef _WIN32\n#include "%s"\n#endif\n' % rel
+              pos = t.find("#include ")
+              assert pos != -1, "no include in " + fp2
+              t = t[:pos] + inj + t[pos:]
+              open(fp2, "w", encoding="utf-8", newline="\n").write(t)
           print("Patched Windows portability successfully")
           '@
 
