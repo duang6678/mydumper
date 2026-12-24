@@ -1,7 +1,5 @@
 # GitHub Actions workflow: build mydumper v0.21.3-2 for Windows x64
-# with MariaDB Connector/C forced-SSL disabled (MDEV-31857 workaround).
-# Put this file at: .github/workflows/build-mydumper-win.yml
-# Then: Actions -> Build mydumper-windows (no forced SSL) -> Run workflow
+# with MariaDB Connector/C forced-SSL disabled + CMake4 compatibility fix
 name: Build mydumper-windows (no forced SSL)
 on:
   workflow_dispatch:
@@ -40,17 +38,17 @@ jobs:
           s = open(p, encoding="utf-8").read().replace("\r\n", "\n")
           anchor1 = "#ifdef WITH_SSL\n#ifdef LIBMARIADB\n"
           insert1 = """#ifdef WITH_SSL
-          #if defined(LIBMARIADB) || defined(MARIADB_CLIENT_VERSION_STR)
-            /* Connector/C 3.4+ enforces SSL and server cert verification by default
-               (MDEV-31857). Reset both so LAN MySQL 5.7 without SSL is reachable. */
-            {
-              my_bool no_ssl = FALSE;
-              m_options(conn, MYSQL_OPT_SSL_ENFORCE, TRUE, &no_ssl);
-              m_options(conn, MYSQL_OPT_SSL_VERIFY_SERVER_CERT, TRUE, &no_ssl);
-            }
-          #endif
-          #ifdef LIBMARIADB
-          """
+#if defined(LIBMARIADB) || defined(MARIADB_CLIENT_VERSION_STR)
+  /* Connector/C 3.4+ enforces SSL and server cert verification by default
+     (MDEV-31857). Reset both so LAN MySQL 5.7 without SSL is reachable. */
+  {
+    my_bool no_ssl = FALSE;
+    m_options(conn, MYSQL_OPT_SSL_ENFORCE, TRUE, &no_ssl);
+    m_options(conn, MYSQL_OPT_SSL_VERIFY_SERVER_CERT, TRUE, &no_ssl);
+  }
+#endif
+#ifdef LIBMARIADB
+"""
           assert anchor1 in s, "anchor1 not found"
           s = s.replace(anchor1, insert1, 1)
           anchor2 = '  if (g_ascii_strncasecmp(ssl_mode, "REQUIRED", 16) == 0) {'
@@ -62,7 +60,7 @@ jobs:
           open(p, "w", encoding="utf-8", newline="\n").write(s)
           print("Patched connection.c successfully")
           '@
-      - name: Configure and build
+      - name: Configure and build (add CMAKE_POLICY_VERSION_MINIMUM for CMake4)
         run: |
           cd mydumper
           mkdir -p build
@@ -71,6 +69,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DMYSQL_INCLUDE_DIR=/ucrt64/include \
             -DMYSQL_LIBRARIES=/ucrt64/lib/libmariadbclient.dll.a \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             ..
           mingw32-make -j4
       - name: Collect executables and required DLLs
