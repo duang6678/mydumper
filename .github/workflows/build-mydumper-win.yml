@@ -142,6 +142,13 @@ jobs:
           s7 = s7.replace("#include <sys/wait.h>\n#endif\n",
                           "#include <sys/wait.h>\n#endif\n#ifdef _WIN32\n#include <process.h>\n#define waitpid(pid, status, options) _cwait((status), (pid), 0)\n#endif\n", 1)
           open(p7, "w", encoding="utf-8", newline="\n").write(s7)
+
+          p8 = "mydumper/src/mydumper/mydumper_start_dump.c"
+          s8 = open(p8, encoding="utf-8").read().replace("\r\n", "\n")
+          assert "#include <sys/statvfs.h>\n#endif\n" in s8, "sys/statvfs guard not found"
+          s8 = s8.replace("#include <sys/statvfs.h>\n#endif\n",
+                          "#include <sys/statvfs.h>\n#endif\n#ifdef _WIN32\nstruct statvfs { unsigned long f_frsize; unsigned long f_bfree; };\nstatic int statvfs(const char *path, struct statvfs *buf) { (void)path; (void)buf; return -1; }\n#endif\n", 1)
+          open(p8, "w", encoding="utf-8", newline="\n").write(s8)
           print("Patched Windows portability successfully")
           '@
 
@@ -171,7 +178,7 @@ jobs:
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             ..
           cat CMakeFiles/mydumper.dir/includes_C.rsp
-          mingw32-make -j4 2>&1 | tee build.log
+          mingw32-make -j4 mydumper 2>&1 | tee build.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             echo "::group::Compiler errors"
@@ -187,7 +194,6 @@ jobs:
         run: |
           mkdir -p out
           cp mydumper/build/mydumper.exe out/
-          cp mydumper/build/myloader.exe out/
           for exe in out/*.exe; do
             ldd "$exe" | grep -i '/ucrt64/bin/' | awk '{print $3}' | while read -r dll; do
               cp -f "$dll" out/ || true
