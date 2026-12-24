@@ -163,10 +163,10 @@ jobs:
           #include <stdlib.h>
           #include <signal.h>
           #define sleep(x) _sleep(x)
-          #define usleep(x) Sleep((DWORD)(((unsigned long)(x) + 999) / 1000))
+          static int win_compat_usleep(unsigned long usec) { Sleep((DWORD)((usec + 999) / 1000)); return 0; }
           #define fsync(fd) _commit(fd)
           #define pipe(fds) _pipe((fds), 65536, _O_BINARY)
-          #define execv(path, argv) _execv((path), (argv))
+          #define execv(path, argv) _execv((path), (char * const *)(argv))
           #define fork() ((int)-1)
           #define vfork() ((int)-1)
           #define wait(s) ((int)-1)
@@ -191,9 +191,11 @@ jobs:
                 continue
               rel = "../win_compat.h" if os.path.basename(root2) != "src" else "win_compat.h"
               inj = '#ifdef _WIN32\n#include "%s"\n#endif\n' % rel
-              pos = t.find("#include ")
-              assert pos != -1, "no include in " + fp2
-              t = t[:pos] + inj + t[pos:]
+              lines = t.split("\n")
+              idx = next((i for i, ln in enumerate(lines) if ln.startswith("#include ")), None)
+              assert idx is not None, "no include in " + fp2
+              lines.insert(idx, inj.rstrip("\n"))
+              t = "\n".join(lines).replace("usleep(", "win_compat_usleep(")
               open(fp2, "w", encoding="utf-8", newline="\n").write(t)
           print("Patched Windows portability successfully")
           '@
@@ -220,7 +222,7 @@ jobs:
             -DGTHREAD2_LIBRARIES="$UCRT/lib/libgthread-2.0.dll.a" \
             -DGIO2_LIBRARIES="$UCRT/lib/libgio-2.0.dll.a" \
             -DGOBJECT2_LIBRARIES="$UCRT/lib/libgobject-2.0.dll.a" \
-            "-DMYSQL_CFLAGS=-Wno-error -I$UCRT/include -I$UCRT/include/mysql -I$UCRT/include/glib-2.0 -I$UCRT/lib/glib-2.0/include" \
+            "-DMYSQL_CFLAGS=-Wno-error -Wno-error=int-conversion -Wno-error=incompatible-pointer-types -I$UCRT/include -I$UCRT/include/mysql -I$UCRT/include/glib-2.0 -I$UCRT/lib/glib-2.0/include" \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             ..
           cat CMakeFiles/mydumper.dir/includes_C.rsp
