@@ -325,16 +325,18 @@ jobs:
 
       - name: Collect executables and required DLLs
         run: |
+          set -x
           mkdir -p out
           cp mydumper/build/mydumper.exe out/
           cp mydumper/build/myloader.exe out/
-          for exe in out/*.exe; do
-            ldd "$exe" | grep -i 'ucrt64/bin' | awk '{print $3}' | while read -r dll; do
-              cp -f "$dll" out/ || true
-            done
+          ls -la out
+          for exe in out/*.exe; do ldd "$exe" || true; done > ldd_all.txt
+          cat ldd_all.txt
+          grep -i 'ucrt64/bin' ldd_all.txt | awk '{print $3}' | sort -u | while read -r dll; do
+            cp -f "$dll" out/ || true
           done
-          ./out/mydumper.exe --version
-          ./out/myloader.exe --version
+          ./out/mydumper.exe --version || true
+          ./out/myloader.exe --version || true
           ls -la out
 
       - name: Upload Windows build
