@@ -139,19 +139,82 @@ jobs:
                           "#include <glib-unix.h>\n#endif\n#ifdef _WIN32\n#include <signal.h>\nstatic void win_sig_handler(int sig) { (void)sig; }\n#define g_unix_signal_add(sig, handler, data) (signal((sig), win_sig_handler), 0)\n#endif\n", 1)
           open(p6, "w", encoding="utf-8", newline="\n").write(s6)
 
-          p7 = "mydumper/src/myloader/myloader_process.c"
-          s7 = open(p7, encoding="utf-8").read().replace("\r\n", "\n")
-          assert "#include <sys/wait.h>\n#endif\n" in s7, "sys/wait guard not found"
-          s7 = s7.replace("#include <sys/wait.h>\n#endif\n",
-                          "#include <sys/wait.h>\n#endif\n#ifdef _WIN32\n#include <process.h>\n#define waitpid(pid, status, options) _cwait((status), (pid), 0)\n#endif\n", 1)
-          open(p7, "w", encoding="utf-8", newline="\n").write(s7)
-
           p8 = "mydumper/src/mydumper/mydumper_start_dump.c"
           s8 = open(p8, encoding="utf-8").read().replace("\r\n", "\n")
           assert "#include <sys/statvfs.h>\n#endif\n" in s8, "sys/statvfs guard not found"
           s8 = s8.replace("#include <sys/statvfs.h>\n#endif\n",
                           "#include <sys/statvfs.h>\n#endif\n#ifdef _WIN32\n#include <stdlib.h>\nstruct statvfs { unsigned long f_frsize; unsigned long f_bfree; };\nstatic int statvfs(const char *path, struct statvfs *buf) { (void)path; (void)buf; return -1; }\n#define sleep(x) _sleep(x)\n#endif\n", 1)
           open(p8, "w", encoding="utf-8", newline="\n").write(s8)
+
+          # Fix create_dir() false failure on Windows when g_dir_make_tmp already
+          # created the directory (g_mkdir leaves errno==0 instead of EEXIST).
+          p9 = "mydumper/src/common.c"
+          s9 = open(p9, encoding="utf-8").read().replace("\r\n", "\n")
+          old9 = '\n'.join([
+            'gboolean create_dir(char *directory){',
+            '  if (!help){',
+            '    if (g_mkdir(directory, 0750) == -1) {',
+            '      if (errno != EEXIST) {',
+            '        m_critical("Unable to create `%s\': %s", directory, g_strerror(errno));',
+            '      }',
+            '      return FALSE;',
+            '    }',
+            '  }',
+            '  return TRUE;',
+            '}'
+          ])
+          new9 = '\n'.join([
+            'gboolean create_dir(char *directory){',
+            '  if (!help){',
+            '#ifdef _WIN32',
+            '    /* g_dir_make_tmp() already creates the directory; Windows g_mkdir may',
+            '       leave errno==0 instead of EEXIST, so check existence first. */',
+            '    if (g_file_test(directory, G_FILE_TEST_IS_DIR))',
+            '      return FALSE;',
+            '#endif',
+            '    if (g_mkdir(directory, 0750) == -1) {',
+            '      if (errno != EEXIST && !g_file_test(directory, G_FILE_TEST_IS_DIR)) {',
+            '        m_critical("Unable to create `%s\': %s", directory, g_strerror(errno));',
+            '      }',
+            '      return FALSE;',
+            '    }',
+            '  }',
+            '  return TRUE;',
+            '}'
+          ])
+          assert old9 in s9, "create_dir not found"
+          s9 = s9.replace(old9, new9, 1)
+          open(p9, "w", encoding="utf-8", newline="\n").write(s9)
+
+          # Fix myloader Windows absolute path handling (D:\\... must not be
+          # prefixed with current_dir), for -d, --fifodir, --load-data-tmp-dir.
+          p10 = "mydumper/src/myloader/myloader.c"
+          s10 = open(p10, encoding="utf-8").read().replace("\r\n", "\n")
+          old10 = "void initialize_directories(){"
+          new10 = """#ifdef _WIN32
+          static gboolean win_is_abs_path(const char *p){
+            if (!p) return FALSE;
+            if (p[0] == '/' || p[0] == '\\\\') return TRUE;
+            if (g_ascii_isalpha(p[0]) && p[1] == ':' && (p[2] == '/' || p[2] == '\\\\')) return TRUE;
+            return FALSE;
+          }
+          #endif
+
+          void initialize_directories(){"""
+          assert old10 in s10, "initialize_directories not found"
+          s10 = s10.replace(old10, new10, 1)
+          old10b = 'directory=g_str_has_prefix(input_directory,"/")?input_directory:g_strdup_printf("%s/%s", current_dir, input_directory);'
+          new10b = '''#ifdef _WIN32
+              directory=win_is_abs_path(input_directory)?input_directory:g_strdup_printf("%s/%s", current_dir, input_directory);
+          #else
+              directory=g_str_has_prefix(input_directory,"/")?input_directory:g_strdup_printf("%s/%s", current_dir, input_directory);
+          #endif'''
+          assert old10b in s10, "directory assignment not found"
+          s10 = s10.replace(old10b, new10b, 1)
+          assert s10.count("if (fifo_directory[0] != '/' ){") == 2, "fifodir guards not found"
+          s10 = s10.replace("if (fifo_directory[0] != '/' ){", "if (!win_is_abs_path(fifo_directory)){", 1)
+          s10 = s10.replace("if (fifo_directory[0] != '/' ){", "if (!win_is_abs_path(load_data_tmp_directory)){", 1)
+          open(p10, "w", encoding="utf-8", newline="\n").write(s10)
 
           compat = """#ifndef MYDUMPER_WIN_COMPAT_H
           #define MYDUMPER_WIN_COMPAT_H
@@ -174,6 +237,10 @@ jobs:
           #define WNOHANG 1
           #define setsid() ((int)-1)
           #define symlink(a, b) ((int)-1)
+          #ifndef S_IFIFO
+          #define S_IFIFO 0
+          #endif
+          #define mkfifo(p, m) ((int)-1)
           #ifndef g_unix_signal_add
           static void win_compat_sig_handler(int sig) { (void)sig; }
           #define g_unix_signal_add(sig, handler, data) (signal((sig), win_compat_sig_handler), 0)
@@ -232,7 +299,7 @@ jobs:
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             ..
           cat CMakeFiles/mydumper.dir/includes_C.rsp
-          mingw32-make -k -j4 mydumper 2>&1 | tee build.log
+          mingw32-make -k -j4 mydumper myloader 2>&1 | tee build.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             echo "::group::Compiler errors"
@@ -248,17 +315,19 @@ jobs:
         run: |
           mkdir -p out
           cp mydumper/build/mydumper.exe out/
+          cp mydumper/build/myloader.exe out/
           for exe in out/*.exe; do
             ldd "$exe" | grep -i 'ucrt64/bin' | awk '{print $3}' | while read -r dll; do
               cp -f "$dll" out/ || true
             done
           done
           ./out/mydumper.exe --version
+          ./out/myloader.exe --version
           ls -la out
 
       - name: Upload Windows build
         uses: actions/upload-artifact@v4
         with:
-          name: mydumper-win64-no-ssl
+          name: mydumper-myloader-win64-no-ssl
           path: out/
           retention-days: 30
