@@ -186,6 +186,35 @@ jobs:
           s9 = s9.replace(old9, new9, 1)
           open(p9, "w", encoding="utf-8", newline="\n").write(s9)
 
+          # Windows text-mode writes CRLF into metadata; the custom scanner in
+          # load_config_file only splits on '\n', producing invalid "\r= 1".
+          p12 = "mydumper/src/common.c"
+          s12 = open(p12, encoding="utf-8").read().replace("\r\n", "\n")
+          old12 = "  gchar* current_contents=contents;"
+          new12 = """#ifdef _WIN32
+          {
+            gchar *norm = g_new(gchar, length + 1);
+            gsize i = 0, o = 0;
+            while (i < length) {
+              if (contents[i] == '\\r') {
+                norm[o++] = '\\n';
+                if (i + 1 < length && contents[i + 1] == '\\n') i++;
+              } else {
+                norm[o++] = contents[i];
+              }
+              i++;
+            }
+            norm[o] = '\\0';
+            g_free(contents);
+            contents = norm;
+            length = o;
+          }
+          #endif
+            gchar* current_contents=contents;"""
+          assert old12 in s12, "current_contents not found"
+          s12 = s12.replace(old12, new12, 1)
+          open(p12, "w", encoding="utf-8", newline="\n").write(s12)
+
           # Fix myloader Windows absolute path handling (D:\\... must not be
           # prefixed with current_dir), for -d, --fifodir, --load-data-tmp-dir.
           p10 = "mydumper/src/myloader/myloader.c"
